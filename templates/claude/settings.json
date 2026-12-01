@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(ssh)",
+      "Bash(ssh *)",
+      "Bash(/usr/bin/ssh *)",
+      "Bash(scp *)",
+      "Bash(/usr/bin/scp *)",
+      "Bash(sftp *)",
+      "Bash(/usr/bin/sftp *)",
+      "Bash(rsync *)",
+      "Bash(/usr/bin/rsync *)",
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

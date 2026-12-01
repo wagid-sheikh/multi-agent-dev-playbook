@@ -1,0 +1,3 @@
+# Private build notes (source map back to the originating project). Never publish.
+.build/
+.DS_Store

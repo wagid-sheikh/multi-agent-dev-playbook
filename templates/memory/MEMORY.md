@@ -1,0 +1,2 @@
+- [Check answers before asking](check-answers-before-asking.md) — check earlier Owner answers first; never re-ask what a general rule already settles
+- [Trust Owner status](trust-owner-status.md) — "done/merged" means done; at most one check, reason stated first

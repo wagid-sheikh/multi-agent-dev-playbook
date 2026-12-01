@@ -1,0 +1,27 @@
+# Codex rule for agent-check (Chapter 8, Codex adapter).
+# The Owner installs this into ~/.codex/rules/ (agents can't write there) and restarts Codex:
+#     install -m 644 tools/agent-check.rules ~/.codex/rules/agent-check.rules
+# "allow" = run outside the sandbox without asking. Name the ABSOLUTE path only: a bare program name would also match
+# a same-named script an agent could create anywhere.
+# Check offline:
+#     codex execpolicy check --pretty --rules ~/.codex/rules/agent-check.rules -- /Users/you/.local/bin/agent-check gate
+prefix_rule(
+    pattern = [
+        "/Users/you/.local/bin/agent-check",
+        ["tests", "gate", "branch", "sql"],
+    ],
+    decision = "allow",
+    justification = "Owner-owned wrapper: tests on the test DB, lint, local branch, read-only SQL",
+    match = [
+        "/Users/you/.local/bin/agent-check tests tests/api -q",
+        "/Users/you/.local/bin/agent-check gate",
+        "/Users/you/.local/bin/agent-check branch feat/export",
+        "/Users/you/.local/bin/agent-check sql 'SELECT 1'",
+    ],
+    not_match = [
+        "agent-check tests",
+        "/Users/you/projects/backend/agent-check tests",
+        "/Users/you/.local/bin/agent-check push",
+        "/Users/you/.local/bin/agent-check --help",
+    ],
+)

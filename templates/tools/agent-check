@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# agent-check: the ONLY way Engineers run commands that must leave the sandbox (Chapter 8).
+#
+# Why: agent sandboxes block things a normal build needs (a local database, writes inside .git, a browser), so those
+# commands used to stop and ask the Owner. An allow rule in the Engineer's tool lets exactly this program, by absolute
+# path and fixed subcommands, run without asking.
+#
+# Install: keep the source in the planning repo (reviewed, versioned). Install the copy OUTSIDE every repo, in a
+# folder no agent can write to:
+#     install -m 755 tools/agent-check ~/.local/bin/agent-check
+# Allow it by absolute path only (see agent-check.rules for Codex).
+#
+# Subcommands (nothing else):
+#   tests [args...]   run the test suite against the local test database only
+#   gate              run lint, format and type checks
+#   branch <name>     create a local branch from a clean main (feat/, fix/, chore/ names; never pushes)
+#   sql "<query>"     run one query on the test database in a read-only session
+# Output: full output saved to <repo>/.cache/agent-checks/<command>-<time>.log (git-ignored). On screen: the log path,
+# a short summary and the exit code. Exit code 2 means bad usage or a refused precondition: report it, don't work
+# around it.
+set -euo pipefail
+
+# ---- Customise these for your project ------------------------------------------------------------------------------
+readonly REPO="${HOME}/projects/backend"                       # the code repo the Engineer works in
+readonly TEST_DB_HOST="127.0.0.1"
+readonly TEST_DB_PORT="5432"
+readonly TEST_DB_NAME="app_test"                               # the shared local test database
+readonly TEST_DB_USER="app_test_user"                          # password from ~/.pgpass, never from here
+readonly PSQL="psql"                                           # absolute path if an older psql is first in PATH
+readonly -a TEST_CMD=(poetry run pytest)                       # your test runner
+readonly -a GATE_CMD=(poetry run pre-commit run --all-files)   # your lint/format/type checks
+# ---------------------------------------------------------------------------------------------------------------------
+
+readonly LOG_DIR="${REPO}/.cache/agent-checks"
+readonly BRANCH_PATTERN='^(feat|fix|chore)/[a-z0-9][a-z0-9-]*$'
+readonly SUMMARY_PASS_LINES=3     # lines shown on success; the full output is in the log
+readonly SUMMARY_FAIL_LINES=60    # lines shown on failure
+
+# Print usage and exit with the given code.
+usage() {
+  echo "Usage: agent-check tests [args...] | gate | branch <name> | sql \"<query>\"" >&2
+  exit "$1"
+}
+
+# Print a refusal reason and exit 2, so the agent reports it instead of working around it.
+refuse() {
+  echo "Refused: $1" >&2
+  exit 2
+}
+
+# Run a command with its output going only to a log; print the log path, a short summary and the exit code.
+run_quiet() {
+  local name="$1"
+  shift
+  local log_file
+  log_file="${LOG_DIR}/${name}-$(date +%Y%m%d-%H%M%S).log"
+  echo "Log: ${log_file} (full output; this is a summary)"
+  set +e
+  "$@" >"${log_file}" 2>&1
+  local status=$?
+  set -e
+  if [ "${status}" -eq 0 ]; then
+    tail -n "${SUMMARY_PASS_LINES}" "${log_file}"
+  else
+    echo "--- last ${SUMMARY_FAIL_LINES} lines ---"
+    tail -n "${SUMMARY_FAIL_LINES}" "${log_file}"
+  fi
+  echo "Exit code: ${status}"
+  return "${status}"
+}
+
+# Run a command, show its output in full and keep a copy in the log (used where the output is the answer).
+run_logged() {
+  local name="$1"
+  shift
+  local log_file
+  log_file="${LOG_DIR}/${name}-$(date +%Y%m%d-%H%M%S).log"
+  echo "Log: ${log_file}"
+  set +e
+  "$@" 2>&1 | tee "${log_file}"
+  local status="${PIPESTATUS[0]}"
+  set -e
+  echo "Exit code: ${status}"
+  return "${status}"
+}
+
+# Point every database variable at the test database, and clear the ones that could redirect the connection.
+use_test_database() {
+  unset PGPASSWORD PGSERVICE PGSERVICEFILE PGHOSTADDR
+  export PGHOST="${TEST_DB_HOST}" PGPORT="${TEST_DB_PORT}" PGDATABASE="${TEST_DB_NAME}" PGUSER="${TEST_DB_USER}"
+  export PGPASSFILE="${HOME}/.pgpass"
+  # Ignore the repo's .env, which may point at other databases.
+  export PYTHON_DOTENV_DISABLED=1
+  export DATABASE_URL="postgresql://${TEST_DB_USER}@${TEST_DB_HOST}:${TEST_DB_PORT}/${TEST_DB_NAME}"
+}
+
+# Create a local branch from main, only from a clean checkout of main; never pushes.
+run_branch() {
+  [ "$#" -eq 1 ] || usage 2
+  local name="$1"
+  [[ "${name}" =~ ${BRANCH_PATTERN} ]] || refuse "branch name must match ${BRANCH_PATTERN}"
+  [ "$(git symbolic-ref --short HEAD)" = "main" ] || refuse "current branch is not main"
+  [ -z "$(git status --porcelain)" ] || refuse "working tree is not clean"
+  run_logged branch git switch -c "${name}" main
+}
+
+# Run one query on the test database in a session that starts read-only.
+run_sql() {
+  [ "$#" -eq 1 ] || usage 2
+  use_test_database
+  export PGOPTIONS="-c default_transaction_read_only=on"
+  run_logged sql "${PSQL}" -X -w -v ON_ERROR_STOP=1 -c "$1"
+}
+
+[ "$#" -ge 1 ] || usage 2
+command_name="$1"
+shift
+
+cd "${REPO}"
+mkdir -p "${LOG_DIR}"
+
+case "${command_name}" in
+  tests)
+    use_test_database
+    run_quiet tests "${TEST_CMD[@]}" "$@"
+    ;;
+  gate)
+    [ "$#" -eq 0 ] || usage 2
+    run_quiet gate "${GATE_CMD[@]}"
+    ;;
+  branch)
+    run_branch "$@"
+    ;;
+  sql)
+    run_sql "$@"
+    ;;
+  -h | --help)
+    usage 0
+    ;;
+  *)
+    usage 2
+    ;;
+esac
