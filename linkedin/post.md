@@ -1,6 +1,6 @@
 # LinkedIn post (draft)
 
-<!-- About 1,800 characters. Replace <repo link> before posting. -->
+<!-- About 1,800 characters. -->
 
 For five weeks I was the most expensive clipboard in my own project.
 
@@ -31,6 +31,6 @@ drove the engineer, it answered 38 of 41 permission requests itself, and the res
 I've written it up as an open playbook: eleven short chapters, setup pages for Codex, Gemini and Claude as the
 engineer, and copy-ready templates. MIT licensed.
 
-👉 <repo link>
+👉 https://github.com/wagid-sheikh/multi-agent-dev-playbook
 
 #AIEngineering #ClaudeCode #Codex #SoftwareEngineering #DeveloperProductivity
